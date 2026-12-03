@@ -36,3 +36,92 @@ export interface AppSettings {
   enableBrowserNotification: boolean;
   defaultReminderDays: number;
 }
+
+export type UserRole = 
+  | 'SUPER_ADMIN' 
+  | 'OPERATOR_TURT' 
+  | 'VERIFIKATOR' 
+  | 'KEPALA_SEKSI' 
+  | 'VIEWER_PEGAWAI';
+
+export interface UserPermissions {
+  canCreateDoc: boolean;      // Catat Dokumen Baru
+  canEditDoc: boolean;        // Ubah/Edit Data Dokumen
+  canDeleteDoc: boolean;      // Hapus Dokumen
+  canChangeStatus: boolean;   // Ubah Status & Tindak Lanjut
+  canManageUsers: boolean;    // Kelola Pengguna & Hak Akses
+  canManageSettings: boolean; // Konfigurasi Sistem
+  canExportData: boolean;     // Cetak & Ekspor Data
+}
+
+export interface AppUser {
+  id: string;
+  username: string;
+  fullName: string;
+  nip?: string;
+  email?: string;
+  role: UserRole;
+  roleName: string;
+  division: string;
+  status: 'ACTIVE' | 'INACTIVE';
+  password?: string;
+  permissions: UserPermissions;
+  createdAt: string;
+  lastLogin?: string;
+}
+
+export const DEFAULT_ROLE_PERMISSIONS: Record<UserRole, UserPermissions> = {
+  SUPER_ADMIN: {
+    canCreateDoc: true,
+    canEditDoc: true,
+    canDeleteDoc: true,
+    canChangeStatus: true,
+    canManageUsers: true,
+    canManageSettings: true,
+    canExportData: true,
+  },
+  OPERATOR_TURT: {
+    canCreateDoc: true,
+    canEditDoc: true,
+    canDeleteDoc: false,
+    canChangeStatus: true,
+    canManageUsers: false,
+    canManageSettings: false,
+    canExportData: true,
+  },
+  VERIFIKATOR: {
+    canCreateDoc: false,
+    canEditDoc: true,
+    canDeleteDoc: false,
+    canChangeStatus: true,
+    canManageUsers: false,
+    canManageSettings: false,
+    canExportData: true,
+  },
+  KEPALA_SEKSI: {
+    canCreateDoc: true,
+    canEditDoc: true,
+    canDeleteDoc: false,
+    canChangeStatus: true,
+    canManageUsers: false,
+    canManageSettings: false,
+    canExportData: true,
+  },
+  VIEWER_PEGAWAI: {
+    canCreateDoc: false,
+    canEditDoc: false,
+    canDeleteDoc: false,
+    canChangeStatus: false,
+    canManageUsers: false,
+    canManageSettings: false,
+    canExportData: false,
+  },
+};
+
+export const ROLE_LABELS: Record<UserRole, string> = {
+  SUPER_ADMIN: 'Administrator Sistem',
+  OPERATOR_TURT: 'Operator TURT',
+  VERIFIKATOR: 'Verifikator / Pengawas',
+  KEPALA_SEKSI: 'Kepala Seksi / Kasubbag',
+  VIEWER_PEGAWAI: 'Pegawai / Viewer',
+};

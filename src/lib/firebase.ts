@@ -17,7 +17,7 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { Document, AppSettings } from '../types';
+import { Document, AppSettings, AppUser } from '../types';
 
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
@@ -88,11 +88,47 @@ export async function saveSettingsToFirestore(username: string, settings: AppSet
 }
 
 /**
+ * Subscribe to the real-time stream of users in Firestore.
+ */
+export function subscribeToUsers(onUpdate: (users: AppUser[]) => void, onError?: (error: any) => void) {
+  const usersCollection = collection(db, 'users');
+  const q = query(usersCollection, orderBy('createdAt', 'asc'));
+  
+  return onSnapshot(q, (snapshot) => {
+    const users: AppUser[] = [];
+    snapshot.forEach((docSnap) => {
+      users.push({
+        ...docSnap.data(),
+        id: docSnap.id
+      } as AppUser);
+    });
+    onUpdate(users);
+  }, (error) => {
+    console.error('Error listening to users:', error);
+    if (onError) onError(error);
+  });
+}
+
+/**
+ * Add or update a user in Firestore.
+ */
+export async function saveUserToFirestore(user: AppUser): Promise<void> {
+  const docRef = doc(db, 'users', user.id);
+  const cleanUser = JSON.parse(JSON.stringify(user));
+  await setDoc(docRef, cleanUser, { merge: true });
+}
+
+/**
+ * Delete a user from Firestore.
+ */
+export async function deleteUserFromFirestore(userId: string): Promise<void> {
+  const docRef = doc(db, 'users', userId);
+  await deleteDoc(docRef);
+}
+
+/**
  * Seed initial mock documents to Firestore if the collection is empty.
  */
 export async function seedInitialDataIfEmpty(initialDocs: Document[], initialSettings: AppSettings): Promise<void> {
   const docsCollection = collection(db, 'documents');
-  
-  // We can do a quick check onsnapshot/getDoc, but to be clean, let's write a batch
-  // if requested or handle seeding directly in the App.tsx with state check.
 }

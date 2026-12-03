@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Document, AppSettings } from '../types';
+import { Document, AppSettings, AppUser, DEFAULT_ROLE_PERMISSIONS } from '../types';
 
 export const INITIAL_SETTINGS: AppSettings = {
   userName: 'Rian Setyawan',
@@ -168,3 +168,82 @@ export const INITIAL_DOCUMENTS: Document[] = [
     createdAt: '2026-07-14T15:00:00.000Z',
   }
 ];
+
+export const INITIAL_USERS: AppUser[] = [
+  {
+    id: 'usr-1',
+    username: 'admin',
+    fullName: 'Administrator Sistem TURT',
+    nip: '198405102006021001',
+    email: 'admin.djpb.riau@kemenkeu.go.id',
+    role: 'SUPER_ADMIN',
+    roleName: 'Administrator Sistem',
+    division: 'Subbagian Tata Usaha dan Rumah Tangga',
+    status: 'ACTIVE',
+    password: 'admin123',
+    permissions: DEFAULT_ROLE_PERMISSIONS.SUPER_ADMIN,
+    createdAt: '2026-01-01T08:00:00.000Z',
+    lastLogin: '2026-07-15T08:30:00.000Z',
+  },
+  {
+    id: 'usr-2',
+    username: 'turt',
+    fullName: 'Rian Setyawan, A.Md.',
+    nip: '199208152014031002',
+    email: 'rian.setyawan@kemenkeu.go.id',
+    role: 'OPERATOR_TURT',
+    roleName: 'Operator TURT',
+    division: 'Subbagian Tata Usaha dan Rumah Tangga',
+    status: 'ACTIVE',
+    password: 'password123',
+    permissions: DEFAULT_ROLE_PERMISSIONS.OPERATOR_TURT,
+    createdAt: '2026-02-10T09:00:00.000Z',
+    lastLogin: '2026-07-14T16:45:00.000Z',
+  },
+  {
+    id: 'usr-3',
+    username: 'kasi_turt',
+    fullName: 'Drs. Hendra Wibowo, M.M.',
+    nip: '197603121998031001',
+    email: 'hendra.wibowo@kemenkeu.go.id',
+    role: 'KEPALA_SEKSI',
+    roleName: 'Kepala Subbagian TURT',
+    division: 'Subbagian Tata Usaha dan Rumah Tangga',
+    status: 'ACTIVE',
+    password: 'kasi123',
+    permissions: DEFAULT_ROLE_PERMISSIONS.KEPALA_SEKSI,
+    createdAt: '2026-01-15T08:00:00.000Z',
+    lastLogin: '2026-07-14T11:20:00.000Z',
+  },
+  {
+    id: 'usr-4',
+    username: 'verifikator',
+    fullName: 'Siti Nurhaliza, S.E.',
+    nip: '198904222010122001',
+    email: 'siti.nurhaliza@kemenkeu.go.id',
+    role: 'VERIFIKATOR',
+    roleName: 'Verifikator Berkas & Dokumen',
+    division: 'Seksi Kepatuhan Internal',
+    status: 'ACTIVE',
+    password: 'verif123',
+    permissions: DEFAULT_ROLE_PERMISSIONS.VERIFIKATOR,
+    createdAt: '2026-03-01T08:30:00.000Z',
+    lastLogin: '2026-07-13T14:10:00.000Z',
+  },
+  {
+    id: 'usr-5',
+    username: 'pegawai',
+    fullName: 'Ahmad Fauzi, S.Kom.',
+    nip: '199511042018011003',
+    email: 'ahmad.fauzi@kemenkeu.go.id',
+    role: 'VIEWER_PEGAWAI',
+    roleName: 'Pegawai / Pelaksana',
+    division: 'Bidang Pembinaan Akuntansi & Pelaporan Keuangan',
+    status: 'ACTIVE',
+    password: 'user123',
+    permissions: DEFAULT_ROLE_PERMISSIONS.VIEWER_PEGAWAI,
+    createdAt: '2026-04-10T10:00:00.000Z',
+    lastLogin: '2026-07-12T09:15:00.000Z',
+  },
+];
+

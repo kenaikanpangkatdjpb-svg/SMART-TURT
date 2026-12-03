@@ -4,8 +4,8 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Document, DocType, DocStatus, Priority, AppSettings } from './types';
-import { INITIAL_DOCUMENTS, INITIAL_SETTINGS } from './data/mockData';
+import { Document, DocType, DocStatus, Priority, AppSettings, AppUser, UserPermissions, DEFAULT_ROLE_PERMISSIONS } from './types';
+import { INITIAL_DOCUMENTS, INITIAL_SETTINGS, INITIAL_USERS } from './data/mockData';
 import Dashboard from './components/Dashboard';
 import DocumentList from './components/DocumentList';
 import DocumentForm from './components/DocumentForm';
@@ -13,6 +13,7 @@ import DocumentDetail from './components/DocumentDetail';
 import CalendarView from './components/CalendarView';
 import SettingsPanel from './components/SettingsPanel';
 import KegiatanPanel from './components/KegiatanPanel';
+import UserManagement from './components/UserManagement';
 import { 
   Home, 
   Layers, 
@@ -32,7 +33,9 @@ import {
   LogOut,
   Cloud,
   CloudOff,
-  Database
+  Database,
+  Users,
+  ShieldCheck
 } from 'lucide-react';
 import LoginScreen from './components/LoginScreen';
 import {
@@ -40,7 +43,10 @@ import {
   saveDocumentToFirestore,
   deleteDocumentFromFirestore,
   getSettingsFromFirestore,
-  saveSettingsToFirestore
+  saveSettingsToFirestore,
+  subscribeToUsers,
+  saveUserToFirestore,
+  deleteUserFromFirestore
 } from './lib/firebase';
 
 export default function App() {
@@ -69,6 +75,37 @@ export default function App() {
     return INITIAL_SETTINGS;
   });
 
+  // --- User Management & RBAC State ---
+  const [users, setUsers] = useState<AppUser[]>(() => {
+    const saved = localStorage.getItem('sinat_users_list');
+    if (saved) {
+      try {
+        return JSON.parse(saved);
+      } catch (e) {
+        console.error('Gagal memuat pengguna dari localStorage', e);
+      }
+    }
+    return INITIAL_USERS;
+  });
+
+  const [currentUser, setCurrentUser] = useState<AppUser | null>(() => {
+    const savedUser = localStorage.getItem('sinat_current_user_obj');
+    if (savedUser) {
+      try {
+        return JSON.parse(savedUser);
+      } catch (e) {}
+    }
+    return INITIAL_USERS[0];
+  });
+
+  // Current user permissions derived from role
+  const currentUserPermissions: UserPermissions = useMemo(() => {
+    if (currentUser && currentUser.permissions) {
+      return currentUser.permissions;
+    }
+    return DEFAULT_ROLE_PERMISSIONS.SUPER_ADMIN;
+  }, [currentUser]);
+
   // --- Authentication State ---
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
     return localStorage.getItem('sinat_authenticated') === 'true';
@@ -77,23 +114,47 @@ export default function App() {
     return localStorage.getItem('sinat_username') || '';
   });
 
-  const handleLogin = (username: string) => {
+  const handleLogin = (username: string, matchedUser?: AppUser) => {
     setIsAuthenticated(true);
     setLoggedInUser(username);
     localStorage.setItem('sinat_authenticated', 'true');
     localStorage.setItem('sinat_username', username);
-    
-    // Sync the userName inside settings too, to make it feel deeply integrated!
-    setSettings(prev => {
-      const updated = { ...prev, userName: username };
-      localStorage.setItem('pengingat_settings', JSON.stringify(updated));
-      return updated;
-    });
+
+    const targetUser = matchedUser || 
+      users.find(u => u.username.toLowerCase() === username.toLowerCase() || u.fullName.toLowerCase() === username.toLowerCase()) || 
+      users[0];
+
+    if (targetUser) {
+      setCurrentUser(targetUser);
+      localStorage.setItem('sinat_current_user_obj', JSON.stringify(targetUser));
+
+      // Update last login
+      const updatedUser = { ...targetUser, lastLogin: new Date().toISOString() };
+      handleSaveUser(updatedUser);
+
+      setSettings(prev => {
+        const updated = { 
+          ...prev, 
+          userName: targetUser.fullName, 
+          userRole: targetUser.roleName,
+          userDivision: targetUser.division 
+        };
+        localStorage.setItem('pengingat_settings', JSON.stringify(updated));
+        return updated;
+      });
+    } else {
+      const role = username.toLowerCase().includes('admin') ? 'Administrator Sistem' : 'Subbagian TURT';
+      setSettings(prev => {
+        const updated = { ...prev, userName: username, userRole: role };
+        localStorage.setItem('pengingat_settings', JSON.stringify(updated));
+        return updated;
+      });
+    }
 
     setNotificationToast({
       id: `login-${Date.now()}`,
       title: 'Login Berhasil',
-      text: `Selamat datang kembali, ${username}! SMART-TURT siap digunakan.`,
+      text: `Selamat datang kembali, ${targetUser ? targetUser.fullName : username}! SMART-TURT siap digunakan.`,
       type: 'INFO'
     });
   };
@@ -101,12 +162,68 @@ export default function App() {
   const handleLogout = () => {
     setIsAuthenticated(false);
     setLoggedInUser('');
+    setCurrentUser(null);
     localStorage.removeItem('sinat_authenticated');
     localStorage.removeItem('sinat_username');
+    localStorage.removeItem('sinat_current_user_obj');
     setNotificationToast({
       id: `logout-${Date.now()}`,
       title: 'Keluar Berhasil',
       text: 'Anda telah keluar dari sistem secara aman.',
+      type: 'WARNING'
+    });
+  };
+
+  const handleSaveUser = async (userToSave: AppUser) => {
+    setUsers(prev => {
+      const idx = prev.findIndex(u => u.id === userToSave.id);
+      let updated: AppUser[];
+      if (idx >= 0) {
+        updated = [...prev];
+        updated[idx] = userToSave;
+      } else {
+        updated = [userToSave, ...prev];
+      }
+      localStorage.setItem('sinat_users_list', JSON.stringify(updated));
+      return updated;
+    });
+
+    if (currentUser && currentUser.id === userToSave.id) {
+      setCurrentUser(userToSave);
+      localStorage.setItem('sinat_current_user_obj', JSON.stringify(userToSave));
+    }
+
+    try {
+      await saveUserToFirestore(userToSave);
+    } catch (e) {
+      console.error('Gagal menyimpan user ke Firestore', e);
+    }
+
+    setNotificationToast({
+      id: `user-saved-${Date.now()}`,
+      title: 'Pengguna Disimpan',
+      text: `Data dan hak akses ${userToSave.fullName} (@${userToSave.username}) berhasil diperbarui.`,
+      type: 'INFO'
+    });
+  };
+
+  const handleDeleteUser = async (userId: string) => {
+    setUsers(prev => {
+      const updated = prev.filter(u => u.id !== userId);
+      localStorage.setItem('sinat_users_list', JSON.stringify(updated));
+      return updated;
+    });
+
+    try {
+      await deleteUserFromFirestore(userId);
+    } catch (e) {
+      console.error('Gagal menghapus user dari Firestore', e);
+    }
+
+    setNotificationToast({
+      id: `user-deleted-${Date.now()}`,
+      title: 'Pengguna Dihapus',
+      text: 'Akun pengguna telah berhasil dihapus dari sistem.',
       type: 'WARNING'
     });
   };
@@ -187,6 +304,37 @@ export default function App() {
         console.error('Firebase error:', error);
         setFirebaseError(error.message || 'Gagal tersambung ke Firebase.');
         setIsSyncingWithFirebase(false);
+      }
+    );
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
+
+  // Real-time synchronization of users with Firestore
+  useEffect(() => {
+    const unsubscribe = subscribeToUsers(
+      (firestoreUsers) => {
+        if (firestoreUsers && firestoreUsers.length > 0) {
+          setUsers(firestoreUsers);
+          localStorage.setItem('sinat_users_list', JSON.stringify(firestoreUsers));
+        } else {
+          const hasSeededUsers = localStorage.getItem('sinat_users_seeded') === 'true';
+          if (!hasSeededUsers) {
+            INITIAL_USERS.forEach(async (u) => {
+              try {
+                await saveUserToFirestore(u);
+              } catch (err) {
+                console.error('Failed to seed user:', err);
+              }
+            });
+            localStorage.setItem('sinat_users_seeded', 'true');
+          }
+        }
+      },
+      (error) => {
+        console.error('Users Firestore error:', error);
       }
     );
 
@@ -464,13 +612,15 @@ export default function App() {
   const formattedTime = currentTime.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
   return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-800 antialiased flex flex-col justify-between">
+    <div className="min-h-screen font-sans text-slate-800 antialiased">
       {isAuthenticated ? (
         renderMainApp()
       ) : (
-        <div className="flex-1 flex items-center justify-center bg-slate-100 py-12 px-4">
-          <LoginScreen onLoginSuccess={handleLogin} />
-        </div>
+        <LoginScreen 
+          onLoginSuccess={handleLogin} 
+          users={users} 
+          onRegisterNewUser={handleSaveUser} 
+        />
       )}
     </div>
   );
@@ -538,12 +688,26 @@ export default function App() {
 
               {/* Quick Profile Overview */}
               <div className="flex items-center gap-2 bg-slate-50 border border-slate-200/50 rounded-2xl p-2 px-3">
-                <div className="w-8 h-8 rounded-xl bg-slate-200 flex items-center justify-center text-slate-700 font-bold text-sm shrink-0">
-                  {settings.userName.charAt(0)}
+                <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-black text-sm shrink-0 ${
+                  currentUser?.role === 'SUPER_ADMIN' ? 'bg-indigo-600 text-white' :
+                  currentUser?.role === 'OPERATOR_TURT' ? 'bg-blue-600 text-white' :
+                  currentUser?.role === 'KEPALA_SEKSI' ? 'bg-purple-600 text-white' :
+                  'bg-slate-200 text-slate-700'
+                }`}>
+                  {(currentUser?.fullName || settings.userName).charAt(0)}
                 </div>
                 <div className="text-left">
-                  <span className="text-[10px] text-slate-400 block font-semibold leading-tight">{settings.userRole}</span>
-                  <span className="text-xs font-bold text-slate-700 block leading-tight">{settings.userName}</span>
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] text-slate-500 font-bold leading-tight">
+                      {currentUser?.roleName || settings.userRole}
+                    </span>
+                    {currentUser?.role === 'SUPER_ADMIN' && (
+                      <ShieldCheck size={11} className="text-indigo-600" />
+                    )}
+                  </div>
+                  <span className="text-xs font-bold text-slate-800 block leading-tight">
+                    {currentUser?.fullName || settings.userName}
+                  </span>
                 </div>
                 <button
                   onClick={handleLogout}
@@ -655,6 +819,23 @@ export default function App() {
 
               <button
                 onClick={() => {
+                  setActiveTab('users');
+                }}
+                className={`px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-all flex items-center gap-1.5 ${
+                  activeTab === 'users' 
+                    ? 'bg-white text-indigo-700 shadow-sm' 
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <Users size={14} />
+                Manajemen User
+                <span className="bg-indigo-100 text-indigo-700 px-1.5 py-0.5 rounded-md text-[9px] font-bold">
+                  {users.length}
+                </span>
+              </button>
+
+              <button
+                onClick={() => {
                   setActiveTab('settings');
                 }}
                 className={`px-4 py-2 rounded-xl text-xs font-extrabold cursor-pointer transition-all flex items-center gap-1.5 ${
@@ -669,17 +850,23 @@ export default function App() {
             </div>
 
             {/* Create Button in Sidebar area */}
-            <button
-              onClick={() => {
-                setPreferredFormType(null);
-                setActiveDocEdit(null);
-                setIsFormOpen(true);
-              }}
-              className="inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-md hover:shadow-indigo-500/15 active:scale-95 transition-all cursor-pointer"
-            >
-              <Plus size={16} />
-              Catat Berkas Baru
-            </button>
+            {currentUserPermissions.canCreateDoc ? (
+              <button
+                onClick={() => {
+                  setPreferredFormType(null);
+                  setActiveDocEdit(null);
+                  setIsFormOpen(true);
+                }}
+                className="inline-flex items-center justify-center gap-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs px-4 py-2.5 rounded-xl shadow-md hover:shadow-indigo-500/15 active:scale-95 transition-all cursor-pointer"
+              >
+                <Plus size={16} />
+                Catat Berkas Baru
+              </button>
+            ) : (
+              <div className="text-[11px] text-slate-400 font-semibold px-2 py-1 bg-slate-100 rounded-xl">
+                Mode Pratinjau
+              </div>
+            )}
           </div>
 
           {/* Dynamic Navigational view display */}
@@ -733,6 +920,15 @@ export default function App() {
                   setActiveDocEdit(null);
                   setIsFormOpen(true);
                 }}
+              />
+            )}
+
+            {activeTab === 'users' && (
+              <UserManagement 
+                users={users}
+                currentUsername={currentUser ? currentUser.username : loggedInUser}
+                onSaveUser={handleSaveUser}
+                onDeleteUser={handleDeleteUser}
               />
             )}
 
